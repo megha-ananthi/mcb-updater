@@ -20,7 +20,7 @@
     border-radius: 10px; margin-bottom: 10px; background: var(--wash); }
   ol.steps > li::before { content: counter(step); position: absolute; left: 16px; top: 14px; width: 28px; height: 28px;
     border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; text-align: center; line-height: 28px; }
-  ol.steps b { display: block; }
+  ol.steps b { display: block; } ol.steps b.in { display: inline; }
   .bookmark { display: inline-block; margin: 10px 0 4px; padding: 9px 18px; border-radius: 8px; background: var(--blue); color: #fff;
     font-weight: 700; text-decoration: none; cursor: grab; }
   small, .soft { color: var(--soft); }
@@ -45,18 +45,28 @@
       Log in to MyClassBoard on a laptop or desktop as usual, then click the bookmark. A panel opens on the right side of the page.
     </li>
     <li><b>Make the template</b>
-      Choose the class, the examination and the subject. If the subject has parts, tick <i>Split into parts</i> and give each
-      part its name and maximum, for example Physics 7, Chemistry 6, Biology 7. You get one Excel file with a tab for every section, with each student's
-      enrollment code and name already filled in. Upload it to Google Drive and open it with Google Sheets.
+      First choose where the marks go in MyClassBoard:
+      <ul>
+        <li><b class="in">Scholastic Tests (Grade Book)</b> for tests such as PA III. Physics, Chemistry and Biology are separate
+          subjects there: tick all three and the sheet gets a column for each.</li>
+        <li><b class="in">Other Exams</b> for exams entered as one Science mark. Tick <i>Split into parts</i> to type
+          Physics, Chemistry and Biology and have them added up.</li>
+      </ul>
+      Then choose the class, the sections, and the evaluation or examination. You get one Excel file with a tab for every
+      section, with each student's enrollment code and name already filled in. Upload it to Google Drive and open it with
+      Google Sheets.
     </li>
     <li><b>Fill in the marks</b>
-      Type the marks for each part. The total is added up for you. For an absent student type <code>A</code>, <code>AB</code>,
-      <code>L</code> or <code>AM</code>. Leave a student blank to enter them later.
+      Type the marks. Leave a student blank to enter them later. For an absent student type a code instead of a mark:
+      <code>AB</code> or <code>AM</code> work for both. Scholastic Tests also take <code>Leave</code>, <code>AB(I)</code>,
+      <code>AB(NI)</code>, <code>EX</code>, <code>DP</code>, <code>NA</code>, <code>RS</code>, <code>UFM</code> and
+      <code>LS</code>; Other Exams also take <code>A</code> and <code>L</code>.
     </li>
     <li><b>Upload</b>
       Back in MyClassBoard, click the bookmark, open <i>Upload marks</i>, and give it the sheet: the downloaded <code>.xlsx</code>
-      file, or the Google Sheets link. Review what will be written for each section, then press Upload. Each section is
-      read back from MyClassBoard afterwards and compared with the sheet.
+      file, or the Google Sheets link. Review what will be written for each section, then press Upload. For Scholastic
+      Tests each subject is sent as its own file. Each section is read back from MyClassBoard afterwards and compared with the
+      sheet. If the panel says a section was not checked, open it in View Marks and compare.
     </li>
   </ol>
 

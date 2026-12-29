@@ -19,10 +19,14 @@
 
 <button id="open">Open the panel (what the bookmark does)</button>
 <button id="sample" disabled>Hand the panel a filled sample sheet</button>
+<label>The sample sheet is for
+  <select id="kind"><option value="tests">Scholastic Tests: PHYSICS, CHEMISTRY, BIOLOGY</option><option value="otherExams">Other Exams: SCIENCE in three parts</option></select></label>
 <label><input type="checkbox" id="mistake"> Put a mistake in Section B of the sample sheet (a Physics mark above 7)</label>
 <label><input type="checkbox" id="lose"> Fake MCB silently drops one mark of Section C when it is uploaded</label>
+<label><input type="checkbox" id="refuse"> Scholastic Tests: fake MCB refuses the CHEMISTRY file of Section B</label>
+<label><input type="checkbox" id="strange"> Scholastic Tests: the View Marks screen looks different from what the tool expects</label>
 
-<h2>What fake MCB has saved (Grade 8, NOVEMBER CHAPTER TEST -1, SCIENCE)</h2>
+<h2>What fake MCB has saved for Grade 8 (Other Exams: SCIENCE; Scholastic Tests, PA III: the other three)</h2>
 <div id="saved"></div>
 <h2>Requests the panel made</h2>
 <div id="calls"></div>
@@ -38,6 +42,9 @@
     roster[s.id] = names.slice(i * 6, i * 6 + 6).map((name, k) => ({ code: (16 + i) + 'ZZ0100' + (10 + i * 6 + k), name }));
   });
   const subjects = [{ id: '501,-1', name: 'ENGLISH', max: 20 }, { id: '505,-1', name: 'SCIENCE', max: 20 }, { id: '504,-1', name: 'MATHEMATICS', max: 20 }];
+  const testSubjects = [
+    { id: '901-0-0-0-0-0', name: 'PHYSICS', max: 13, testId: '7001' }, { id: '902-0-0-0-0-0', name: 'CHEMISTRY', max: 13, testId: '7002' },
+    { id: '903-0-0-0-0-0', name: 'BIOLOGY', max: 14, testId: '7003' }];
   const savedMarks = new Map(); // 'sectionId|subjectId|code' -> mark
   savedMarks.set('201|505,-1|' + roster['201'][0].code, '11.00'); // MCB already holds a different mark for one student
 
@@ -51,20 +58,20 @@
   function drawSaved() {
     const table = document.createElement('table');
     const head = table.insertRow();
-    ['Section', 'Enrollment code', 'Name', 'SCIENCE'].forEach((t) => { const th = document.createElement('th'); th.textContent = t; head.append(th); });
+    ['Section', 'Enrollment code', 'Name', 'SCIENCE', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY'].forEach((t) => { const th = document.createElement('th'); th.textContent = t; head.append(th); });
     sections.forEach((s) => roster[s.id].forEach((st) => {
       const row = table.insertRow();
-      [s.name, st.code, st.name, savedMarks.get(s.id + '|505,-1|' + st.code) || ''].forEach((t) => { row.insertCell().textContent = t; });
+      [s.name, st.code, st.name, savedMarks.get(s.id + '|505,-1|' + st.code) || '',
+        ...testSubjects.map((t) => savedMarks.get(s.id + '|' + t.id + '|' + st.code) || '')].forEach((t) => { row.insertCell().textContent = t; });
     }));
     document.getElementById('saved').replaceChildren(table);
   }
   drawSaved();
 
-  window.MCB_UPDATER_FAKE_API = {
-    connected: true,
+  const otherExams = {
     async listBranches() { await call('listBranches'); return [{ id: '35', name: 'Demo International School' }]; },
     async listClasses(branchId) { await call('listClasses ' + branchId); return [{ id: '98', name: 'Grade 7' }, { id: '99', name: 'Grade 8' }]; },
-    async listExams(branchId, classId) {
+    async listExams({ classId }) {
       await call('listExams ' + classId);
       return classId === '99' ? [{ id: '1601', name: 'November topic test 2', label: 'November topic test 2 (16 Nov 2026)' }, { id: '1595', name: 'NOVEMBER CHAPTER TEST -1', label: 'NOVEMBER CHAPTER TEST -1 (9 Nov 2026)' }] : [];
     },
@@ -83,6 +90,7 @@
         });
       });
       return {
+        problems: {},
         students: roster[ctx.sectionId].slice(),
         subjects: wanted.map((s) => ({
           id: s.id, name: s.name, max: s.max, lastDate: '',
@@ -91,6 +99,8 @@
         saved, gradeOnly: false,
       };
     },
+    getRoster(ctx) { return otherExams.getSection(ctx); },
+    async readSaved(ctx) { return (await otherExams.getSection(ctx)).saved; },
     async uploadMarks(ctx, subject, students, marks) {
       const lines = window.McbCore.buildMcbCsv(subject, students, marks).trim().split('\r\n').slice(1);
       let count = 0;
@@ -105,6 +115,67 @@
     },
   };
 
+  // Scholastic Tests: MCB's file and View Marks screen are made here and go through the real readers in core.js.
+  const byId = (id) => testSubjects.find((t) => t.id === id);
+  const csvOf = (ctx) => window.McbCore.parseTestCsv(['EnrollmentCode,ReferenceCode,RollNo,Name,PA III - Test - 1']
+    .concat(roster[ctx.sectionId].map((st, i) => st.code + ',REF' + i + ',' + (i + 1) + ',' + st.name + ',')).join('\r\n') + '\r\n');
+  function viewOf(ctx, subject) {
+    const cell = (text, head) => ({ text: String(text), span: 1, head: !!head });
+    const title = document.getElementById('strange').checked ? 'Score' : 'PA III - Test - 1 (' + subject.max + ')';
+    const table = [['S.No', 'Enrollment Code', 'Student Name', title].map((t) => cell(t, true))]
+      .concat(roster[ctx.sectionId].map((st, i) => [i + 1, st.code, st.name, savedMarks.get(ctx.sectionId + '|' + subject.id + '|' + st.code) || '-'].map((t) => cell(t))));
+    return window.McbCore.readViewMarks([table], roster[ctx.sectionId].map((st) => st.code), 'Test - 1');
+  }
+  async function testInfo(ctx, full) {
+    const info = { students: roster[ctx.sectionId].slice(), subjects: [], problems: {}, saved: {}, gradeOnly: false, titles: [] };
+    ctx.subjects.forEach((s) => {
+      const t = byId(s.id);
+      info.subjects.push({ id: t.id, name: t.name, max: t.max, testId: t.testId, testName: 'Test - 1', csv: csvOf(ctx), codes: new Set(roster[ctx.sectionId].map((st) => st.code)) });
+      if (!full) return;
+      const seen = viewOf(ctx, t);
+      info.saved[t.id] = seen.marks;
+      if (!seen.marks) info.titles.push(...seen.titles);
+    });
+    return info;
+  }
+  const tests = {
+    listBranches: otherExams.listBranches, listClasses: otherExams.listClasses, listSections: otherExams.listSections,
+    async listTerms(branchId, classId) { await call('listTerms ' + classId); return [{ id: '1-1', name: 'TERM-I' }, { id: '2-2', name: 'TERM-II' }]; },
+    async listExams(p) { await call('listExams term ' + p.termId); return p.termId === '2-2' ? [{ id: '6299-0', name: 'PA III (Formative)' }] : []; },
+    async listSubjects() { await call('listSubjects'); return [{ id: '900-0-0-0-0-0', name: 'MATHEMATICS', max: null }].concat(testSubjects.map((t) => ({ id: t.id, name: t.name, max: null }))); },
+    async listTests(ctx, subjectId) {
+      await call('listTests section ' + ctx.sectionId + ' subject ' + subjectId);
+      const t = byId(subjectId);
+      return t && ctx.sectionId !== '201' ? [{ id: t.testId, name: 'Test - 1', max: t.max, lastDate: '02 Jan 2027' }] : []; // Section A answers "none"
+    },
+    async getRoster(ctx) { await call('getRoster ' + ctx.sectionId); return testInfo(ctx, false); },
+    async getSection(ctx) { await call('getSection ' + ctx.sectionId + ' [' + ctx.subjects.map((s) => s.name).join(', ') + ']'); return testInfo(ctx, true); },
+    async uploadMarks(ctx, subject, students, marks) {
+      const file = window.McbCore.fillTestCsv(subject.csv, marks);
+      const lines = file.text.trim().split('\r\n').slice(1);
+      if (document.getElementById('refuse').checked && ctx.sectionId === '202' && subject.name === 'CHEMISTRY') {
+        await call('uploadMarks section 202 CHEMISTRY: refused');
+        throw new Error('MCB did not take the CHEMISTRY file. These students marks are not in correct format.');
+      }
+      let count = 0;
+      lines.forEach((line, n) => {
+        const f = line.split(',');
+        if (document.getElementById('lose').checked && ctx.sectionId === '203' && n === 0) return;
+        savedMarks.set(ctx.sectionId + '|' + subject.id + '|' + f[0], /^\d/.test(f[4]) ? Number(f[4]).toFixed(2) : f[4]);
+        count += 1;
+      });
+      await call('uploadMarks section ' + ctx.sectionId + ' ' + subject.name + ': file of ' + lines.length + ' lines, ' + count + ' saved');
+      drawSaved();
+    },
+    async readSaved(ctx, info) {
+      await call('readSaved ' + ctx.sectionId);
+      const after = await testInfo(ctx, true);
+      info.titles.push(...after.titles);
+      return after.saved;
+    },
+  };
+  window.MCB_UPDATER_FAKE_API = { tests, otherExams };
+
   document.getElementById('open').onclick = () => {
     const tag = document.createElement('script');
     tag.src = '../mcb-updater.js?v=' + Date.now();
@@ -117,6 +188,21 @@
   // Builds the Grade 8 Science template the same way the panel does, types marks into it, and hands it over.
   document.getElementById('sample').onclick = async () => {
     const core = window.McbCore;
+    if (document.getElementById('kind').value === 'tests') {
+      const wb = await core.buildWorkbook(window.ExcelJS, {
+        module: 'tests', absentCodes: core.TEST_CODES, host: location.hostname,
+        branch: { id: '35', name: 'Demo International School' }, cls: { id: '99', name: 'Grade 8' },
+        term: { id: '2-2', name: 'TERM-II' }, exam: { id: '6299-0', name: 'PA III (Formative)' },
+        subjects: testSubjects.map((t) => ({ id: t.id, name: t.name, max: t.max, testId: t.testId, testName: 'Test - 1' })),
+        sections: sections.map((s) => ({ id: s.id, name: s.name, students: roster[s.id] })),
+      });
+      // absent in all three, absent in one, one subject not entered yet, and one student not entered at all
+      const rows = [[11.5, 9, 12], ['AB', 'AB', 'AB'], [13, 'Leave', 14], [7, 6.5, null], [null, null, null], [10, 11, 9.5]];
+      sections.forEach((s) => rows.forEach((row, i) => row.forEach((v, k) => { if (v != null) wb.getWorksheet(s.name).getCell(i + 2, 4 + k).value = v; })));
+      if (document.getElementById('mistake').checked) wb.getWorksheet('Section B').getCell('D2').value = 14;
+      window.__mcbUpdater.readBuffer(await wb.xlsx.writeBuffer());
+      return;
+    }
     const wb = await core.buildWorkbook(window.ExcelJS, {
       host: location.hostname,
       branch: { id: '35', name: 'Demo International School' }, cls: { id: '99', name: 'Grade 8' },

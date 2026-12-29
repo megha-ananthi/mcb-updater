@@ -152,6 +152,165 @@ test('a subject is closed once its marks entry last date has passed', () => {
   assert.equal(core.entryClosed('', new Date()), false);
 });
 
+// ---- Scholastic Tests. Shapes are MCB's (from a capture of its Scholastic Test Marks Entry page); the data is made up.
+
+const TEST_CTX = { branchId: '35', classId: '99', className: 'Grade 8', termId: '2843-2', examId: '6299-0', sectionId: '5962', sectionName: 'Section F' };
+const PHYSICS = { id: '37940-0-0-0-0-0', name: 'PHYSICS', max: 13, testId: '191200', testName: 'Test - 1' };
+const TEST_CSV = 'EnrollmentCode,ReferenceCode,RollNo,Name,PA III - Test - 1\r\n16XX000001,REF1,1,ARUN M,\r\n16XX000002,17/2020,2,BALA, S,\r\n16XX000003,,3,CHITRA K,\r\n';
+
+test('the Scholastic Tests page flags are read, and another page is not taken for it', () => {
+  const page = (assigned, locked) => "<h3> Test Marks Entry </h3><script> var BID = '35'; if ('" + assigned + "' == 1) {\n strURL = '/x'; } if ('" + locked + "' == 'True') { swal() }</script>";
+  assert.deepEqual(core.parseTestsPage(page('', '')), { branchId: '35', assignedOnly: false, locked: false });
+  assert.deepEqual(core.parseTestsPage(page('1', 'True')), { branchId: '35', assignedOnly: true, locked: true });
+  assert.equal(core.parseTestsPage('<form id="login"></form>'), null);
+});
+
+test('terms, evaluations, subjects and tests are read', () => {
+  assert.deepEqual(core.parseOptions([{ Text: 'Note Book\t (Formative)', Value: '6296-0' }]), [{ id: '6296-0', name: 'Note Book (Formative)' }]);
+  const subjects = core.parseTestSubjects({
+    MasterSubjects: [{ MasterSubjectID: 2 }, { MasterSubjectID: 1 }],
+    subdata: [
+      { MasterSubjectID: 1, SubjectID1: '37940-0-0-0-0-0', ShortCode: 'PHYSICS' },
+      { MasterSubjectID: 2, SubjectID1: '36510-0-12719-29-1-0', ShortCode: 'II LANGUAGE-TAMIL', IsLanguage: true },
+      { MasterSubjectID: 9, SubjectID1: '1-0-0-0-0-0', ShortCode: 'NOT SHOWN BY MCB' },
+    ],
+  });
+  assert.deepEqual(subjects, [{ id: '36510-0-12719-29-1-0', name: 'TAMIL(II LANGUAGE)' }, { id: '37940-0-0-0-0-0', name: 'PHYSICS' }]);
+  const tests = core.parseTests([
+    { CCEScholasticTestID: 191200, TestSkillName: 'Test - 1', MaxMarks: 13, MarksEntryLastDate: '02 Jan 2027', IsOnlyGrade: false },
+    { CCEScholasticTestID: 191201, TestSkillName: 'Graded', MaxMarks: 5, IsOnlyGrade: true },
+  ]);
+  assert.deepEqual(tests, [{ id: '191200', name: 'Test - 1', max: 13, lastDate: '02 Jan 2027' }]);
+});
+
+test('a column finds its live test by id, else by a name only one test has', () => {
+  const tests = [{ id: '1', name: 'Test - 1' }, { id: '2', name: 'Test - 2' }, { id: '3', name: 'test - 2' }];
+  assert.equal(core.findTest(tests, { testId: '2', testName: 'Test - 1' }).id, '2');
+  assert.equal(core.findTest(tests, { testId: '77', testName: 'TEST - 1' }).id, '1');
+  assert.equal(core.findTest(tests, { testId: '77', testName: 'Test - 2' }), null); // two of that name
+});
+
+test("the Scholastic Tests requests carry what MCB's page sends", () => {
+  assert.deepEqual(core.testListForm(TEST_CTX, PHYSICS.id), {
+    BranchSectionID: '5962', CCEvaluationID: '6299', SubjectID: '37940', ClassID: '99', languageTypeSubjectID: '0', BranchID: '35',
+    isCoScholastic: 'false', IsGrade: 'false', Type: '1',
+  });
+  assert.deepEqual(core.testFileQuery(TEST_CTX, PHYSICS, '191200'), {
+    ClassID: '99', BranchID: '35', BranchSectionID: '5962', SubjectID: '37940', languageTypeSubjectID: '0', languageTypeID: '0',
+    AcademicPlaningTermID: '2', CCEValuationID: '6299', IsLanguage: '0', Isoptional: '0', CCEScholasticTestIDs: '191200', GridSortby: '1',
+  });
+  assert.deepEqual(core.testScreenQuery(TEST_CTX, PHYSICS, '191200'), {
+    CCEScholasticTestIDs: '191200', SubjectName: 'PHYSICS', ClassName: 'Grade 8', Section: 'Section F', BranchID: '35', ClassID: '99',
+    BranchSectionID: '5962', LanguageTypeID: '0', SubjectID: '37940', IsLanguage: '0', IsOptional: '0', IsGrade: 'false', GridSortby: '1',
+  });
+  assert.deepEqual(core.testUploadFields(TEST_CTX, PHYSICS, '191200'), {
+    CCEScholasticTestIDs: '191200', CCEValuationID: '0', ClassID: '99', BranchID: '35', BranchSectionID: '5962', SubjectID: '37940',
+    languageTypeSubjectID: '0', languageTypeID: '0', isCoScholastic: '1', AcademicPlaningTermID: '2', AssessmentID: 'undefined',
+  });
+  const tamil = core.testViewQuery(TEST_CTX, { id: '36510-0-12719-29-1-0', name: 'TAMIL' }, '5');
+  assert.deepEqual([tamil.languageTypeSubjectID, tamil.LanguageTypeID, tamil.IsLanguage, tamil.IsOptional], ['12719', '29', '1', '0']);
+});
+
+test("MCB's upload screen gives the column title and any reason it is closed", () => {
+  const screen = (evaluator, down) => '<input type="hidden" id="hdnTestNamesChk" value="PA III &amp; IV - Test - 1" /><input type="hidden" id="hdnTestNamesDown" value="' + down + "\" /><script>var IsEvaluatorAssigned = '" + evaluator + "';</script>";
+  assert.deepEqual(core.parseUploadScreen(screen('False', '0~~~01 Nov 2026 (Test - 1)')), { title: 'PA III & IV - Test - 1', blocked: null });
+  assert.match(core.parseUploadScreen(screen('True', '0~~~x')).blocked, /evaluators assigned/);
+  assert.match(core.parseUploadScreen(screen('False', '1~~~05 Jan 2027 (Test - 1)')).blocked, /before 05 Jan 2027/);
+  assert.equal(core.parseUploadScreen('<html>login</html>'), null);
+});
+
+test("MCB's test file is filled in place; students without a mark are left out", () => {
+  const csv = core.parseTestCsv(TEST_CSV);
+  assert.equal(csv.title, 'PA III - Test - 1');
+  assert.deepEqual(csv.rows.map((r) => [r.code, r.name]), [['16XX000001', 'ARUN M'], ['16XX000002', 'BALA, S'], ['16XX000003', 'CHITRA K']]);
+  const out = core.fillTestCsv(csv, new Map([['16XX000002', '11.5'], ['16XX000003', 'AB(I)'], ['16XX000999', '3']]));
+  assert.equal(out.text, 'EnrollmentCode,ReferenceCode,RollNo,Name,PA III - Test - 1\r\n16XX000002,17/2020,2,BALA, S,11.5\r\n16XX000003,,3,CHITRA K,AB(I)\r\n');
+  assert.equal(out.filled, 2);
+  assert.deepEqual(out.missing, ['16XX000999']);
+  assert.throws(() => core.parseTestCsv('<!doctype html><title>Login</title>'), /did not send its marks file/);
+});
+
+test("only MCB's exact success text counts as saved", () => {
+  assert.equal(core.testUploadOutcome('Saved Successfully.').ok, true);
+  const refused = core.testUploadOutcome('<br/>These students marks are not in correct format,<br/> please check');
+  assert.deepEqual(refused, { ok: false, message: 'These students marks are not in correct format, please check' });
+  assert.equal(core.testUploadOutcome({ ok: 1 }).ok, false);
+  assert.equal(core.testUploadOutcome(null).ok, false);
+});
+
+test('View Marks is read only when it is unmistakable', () => {
+  const T = (...rows) => rows.map((cells, r) => cells.map((c) => (Array.isArray(c) ? { text: c[0], span: c[1], head: r === 0 } : { text: String(c), span: 1, head: r === 0 })));
+  const codes = ['16XX000001', '16XX000002'];
+  const good = T(['No', 'Code', 'Name', 'PA III - Test - 1 (13)'], [1, '16XX000001', 'ARUN M', '11.50'], [2, '16XX000002', 'BALA S', '-']);
+  assert.deepEqual([...core.readViewMarks([T(['x']), good], codes, 'Test - 1').marks], [['16XX000001', '11.50'], ['16XX000002', '']]);
+  const none = (table, name) => assert.equal(core.readViewMarks([table], codes, 'Test - 1').marks, null, name);
+  none(T(['Code', 'Test - 10'], ['16XX000001', 5], ['16XX000002', 6]), 'another test');
+  none(T(['Code', 'Test - 1 Max', 'Test - 1 Got'], ['16XX000001', 13, 5], ['16XX000002', 13, 6]), 'two columns');
+  none(T(['Code', 'Test - 1'], ['16XX000001', 5]), 'a student is missing');
+  none(T(['Code', 'Test - 1'], ['16XX000001', '5 / 13'], ['16XX000002', 6]), 'not a plain mark');
+  none(T(['Code', 'Test - 1'], ['16XX000001', 'x', 5], ['16XX000002', 'y', 6]), 'columns do not line up');
+  none(T([['PA III - Test - 1', 2]], ['16XX000001', 5], ['16XX000002', 6]), 'a banner is not a column title');
+  const odd = core.readViewMarks([T(['Code', 'Score'], ['16XX000001', 5], ['16XX000002', 6])], codes, 'Test - 1');
+  assert.deepEqual(odd, { marks: null, titles: ['Code', 'Score'] }); // titles only, no student data
+});
+
+test('an absent code that comes back as 0 is unclear, not wrong', () => {
+  const sent = new Map([['1', 'AB'], ['2', 'AB'], ['3', '5'], ['4', 'EX'], ['5', 'AB']]);
+  const wrong = core.verifyMarks(sent, new Map([['1', '0.00'], ['2', ''], ['3', '0'], ['4', 'AB'], ['5', 'AB']]));
+  const split = core.splitAbsentDoubt(wrong, true);
+  assert.deepEqual(split.wrong.map((w) => w.code), ['2', '3']);
+  assert.deepEqual(split.unclear.map((w) => w.code), ['1', '4']);
+  assert.equal(core.splitAbsentDoubt(wrong, false).unclear.length, 0);
+});
+
+test('a Scholastic Tests sheet has a column per subject and takes only that page\'s codes', async () => {
+  const chemistry = { id: '37941-0-0-0-0-0', name: 'CHEMISTRY', max: 13, testId: '2', testName: 'Test - 1' };
+  const biology = { id: '37942-0-0-0-0-0', name: 'BIOLOGY', max: 14, testId: '3', testName: 'Test - 1' };
+  const spec = Object.assign({}, SPEC, {
+    module: 'tests', absentCodes: core.TEST_CODES, term: { id: '2843-2', name: 'TERM-II' }, exam: { id: '6299-0', name: 'PA III' },
+    subjects: [PHYSICS, chemistry, biology],
+  });
+  const read = await filledTemplate(spec, (wb) => {
+    const a = wb.getWorksheet('Section A');
+    assert.deepEqual(a.getRow(1).values.slice(4), ['PHYSICS (13)', 'CHEMISTRY (13)', 'BIOLOGY (14)']);
+    const rule = a.getCell('D2').dataValidation;
+    assert.ok(rule.formulae[0].length < 255 && rule.error.length < 255); // Excel's limits
+    assert.match(rule.formulae[0], /"AB\(NI\)"/);
+    a.getCell('D2').value = 11.5; a.getCell('E2').value = 'leave'; // ARUN: biology not entered yet
+    a.getCell('D3').value = 'A'; // BALA: a code of the other page
+  });
+  assert.equal(read.meta.module, 'tests');
+  assert.equal(read.meta.term.id, '2843-2');
+  assert.deepEqual(read.meta.subjects.map((s) => [s.testId, s.testName]), [['191200', 'Test - 1'], ['2', 'Test - 1'], ['3', 'Test - 1']]);
+  const a = core.evaluateSection(read.sections[0], read.meta);
+  assert.deepEqual([...core.marksFor(a, PHYSICS.id)], [['16XX000001', '11.5']]);
+  assert.deepEqual([...core.marksFor(a, chemistry.id)], [['16XX000001', 'Leave']]); // in MCB's spelling
+  assert.equal(core.marksFor(a, biology.id).size, 0);
+  assert.match(a.rows[1].errors[0], /PHYSICS: "A" is not a mark. Use a number, or AB \/ Leave/);
+});
+
+test('a blank row is no error when only some subjects were asked for', () => {
+  const meta = { subjects: [{ id: 'T', name: 'TAMIL', max: 10 }, { id: 'H', name: 'HINDI', max: 10 }] };
+  const row = (n, code, t, h) => ({ row: n, code, name: code, cells: { T: [t], H: [h] }, totals: {} });
+  const judge = (rows, only) => core.reconcileSection(core.evaluateSection({ id: '1', name: 'Section A', tab: 'A', found: true, problems: [], rows }, meta), [{ code: 'X1', name: 'X1' }], only);
+  const filled = judge([row(2, 'X1', 9, null), row(3, 'X2', null, null)], true); // X2 takes Hindi, not entered yet
+  assert.equal(core.summarizeSection(filled, meta.subjects).blocked, false);
+  assert.match(judge([row(2, 'X2', 9, null)], true).rows[0].errors[0], /not in MCB's list/); // a mark for a stranger
+  assert.match(judge([row(2, 'X2', null, null)]).rows[0].errors[0], /not in MCB's list/); // Other Exams: as before
+});
+
+test('a template made before Scholastic Tests still reads as Other Exams', async () => {
+  const wb = await core.buildWorkbook(ExcelJS, SPEC);
+  wb.getWorksheet('Section A').getCell('D2').value = 'L';
+  const cell = wb.getWorksheet('_meta').getCell('A2');
+  const old = JSON.parse(cell.value);
+  delete old.module; delete old.absentCodes; delete old.term; old.version = '0.1.0';
+  cell.value = JSON.stringify(old);
+  const read = await core.readWorkbook(ExcelJS, await wb.xlsx.writeBuffer());
+  assert.equal(read.meta.module, 'otherExams');
+  assert.deepEqual([...core.marksFor(core.evaluateSection(read.sections[0], read.meta), 's1')], [['16XX000001', 'L']]);
+});
+
 async function filledTemplate(spec, fill) {
   const wb = await core.buildWorkbook(ExcelJS, spec);
   if (fill) fill(wb);
